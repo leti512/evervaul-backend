@@ -45,7 +45,10 @@ def test_reenvia_la_tarjeta_al_relay(fake_psp):
     response = client.post("/cards", json=body)
 
     assert response.status_code == 200
-    assert response.json() == {"status": "approved"}
+    body_json = response.json()
+    assert body_json["success"] is True
+    assert body_json["message"] == "transaction approved"
+    assert body_json["payload"] == {"status": "approved"}
 
     [request] = fake_psp["sent"]
     assert request.method == "POST"
@@ -57,7 +60,33 @@ def test_devuelve_el_error_del_psp(fake_psp):
     fake_psp["response"].update(status_code=402, json={"error": "card_declined"})
     response = client.post("/cards", json={"card": {}})
     assert response.status_code == 402
-    assert response.json() == {"error": "card_declined"}
+    assert response.json()["success"] is False
+    assert response.json()["message"] == "transaction was created but rejected"
+    assert response.json()["payload"] == {"error": "card_declined"}
+
+
+def test_respuesta_con_estructura_del_psp(fake_psp):
+    psp_body = {
+        "transaction": {
+            "transactionID": 436218,
+            "referenceID": "245179",
+            "currency": "USD",
+            "code": "Failed",
+            "amount": "500.00",
+            "redirect_url": "No URL",
+            "errorCode": "500",
+            "errorMessage": "Transaction failed",
+        }
+    }
+    fake_psp["response"].update(status_code=200, json=psp_body)
+
+    result = client.post("/cards", json={"card": {}}).json()
+
+    assert result["success"] is False
+    assert result["message"] == "Transaction failed"
+    assert result["provider_id"] == 436218
+    assert result["url"] is None
+    assert result["payload"] == psp_body
 
 
 @pytest.fixture
